@@ -1,4 +1,4 @@
-0-- =========================================================
+-- =========================================================
 -- Universal: ESP + Fly + NoClip + Fling + Anti-Fling + Desync + Strafe
 -- =========================================================
 local Players = game:GetService("Players")
@@ -486,8 +486,7 @@ local function createGUI()
 
     local function updateSlider(input)
         local mouseX = input.Position.X
-        local slider
-        Pos = sliderBg.AbsolutePosition.X
+        local sliderPos = sliderBg.AbsolutePosition.X
         local sliderSize = sliderBg.AbsoluteSize.X
         
         local percent = math.clamp((mouseX - sliderPos) / sliderSize, 0, 1)
@@ -519,7 +518,6 @@ local function createGUI()
         end
     end)
 
-    -- Кнопки
     local espBtn = Instance.new("TextButton")
     espBtn.Size = UDim2.new(0, 146, 0, 25); espBtn.Position = UDim2.new(0, 12, 0, 10)
     espBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
