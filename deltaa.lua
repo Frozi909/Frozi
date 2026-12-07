@@ -1,4 +1,4 @@
--- =========================================================
+0-- =========================================================
 -- Universal: ESP + Fly + NoClip + Fling + Anti-Fling + Desync + Strafe
 -- =========================================================
 local Players = game:GetService("Players")
@@ -487,3 +487,247 @@ local function createGUI()
     local function updateSlider(input)
         local mouseX = input.Position.X
         local slider
+        Pos = sliderBg.AbsolutePosition.X
+        local sliderSize = sliderBg.AbsoluteSize.X
+        
+        local percent = math.clamp((mouseX - sliderPos) / sliderSize, 0, 1)
+        local newSpeed = math.floor(minSpeed + (maxSpeed - minSpeed) * percent)
+        
+        Config.FlySpeed = newSpeed
+        speedLabel.Text = "Speed: " .. tostring(newSpeed)
+        
+        sliderFill.Size = UDim2.new(percent, 0, 1, 0)
+        sliderKnob.Position = UDim2.new(percent, -8, 0.5, -8)
+    end
+
+    sliderBg.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            draggingSlider = true
+            updateSlider(input)
+        end
+    end)
+
+    sliderBg.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            draggingSlider = false
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if draggingSlider and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            updateSlider(input)
+        end
+    end)
+
+    -- Кнопки
+    local espBtn = Instance.new("TextButton")
+    espBtn.Size = UDim2.new(0, 146, 0, 25); espBtn.Position = UDim2.new(0, 12, 0, 10)
+    espBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
+    espBtn.BackgroundTransparency = 0.15
+    espBtn.Text = "ESP: OFF"; espBtn.TextColor3 = Color3.new(1, 1, 1)
+    espBtn.ZIndex = 4; espBtn.Parent = menu
+    Instance.new("UICorner", espBtn).CornerRadius = UDim.new(0, 8)
+
+    local flyBtn = Instance.new("TextButton")
+    flyBtn.Size = UDim2.new(0, 146, 0, 25); flyBtn.Position = UDim2.new(0, 12, 0, 40)
+    flyBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
+    flyBtn.BackgroundTransparency = 0.15
+    flyBtn.Text = "Fly: OFF"; flyBtn.TextColor3 = Color3.new(1, 1, 1)
+    flyBtn.ZIndex = 4; flyBtn.Parent = menu
+    Instance.new("UICorner", flyBtn).CornerRadius = UDim.new(0, 8)
+
+    local noclipBtn = Instance.new("TextButton")
+    noclipBtn.Size = UDim2.new(0, 146, 0, 25); noclipBtn.Position = UDim2.new(0, 12, 0, 105)
+    noclipBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
+    noclipBtn.BackgroundTransparency = 0.15
+    noclipBtn.Text = "NoClip: OFF"; noclipBtn.TextColor3 = Color3.new(1, 1, 1)
+    noclipBtn.ZIndex = 4; noclipBtn.Parent = menu
+    Instance.new("UICorner", noclipBtn).CornerRadius = UDim.new(0, 8)
+    noclipBtnRef = noclipBtn
+
+    local flingBtn = Instance.new("TextButton")
+    flingBtn.Size = UDim2.new(0, 146, 0, 25); flingBtn.Position = UDim2.new(0, 12, 0, 140)
+    flingBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
+    flingBtn.BackgroundTransparency = 0.15
+    flingBtn.Text = "Fling: OFF"; flingBtn.TextColor3 = Color3.new(1, 1, 1)
+    flingBtn.ZIndex = 4; flingBtn.Parent = menu
+    Instance.new("UICorner", flingBtn).CornerRadius = UDim.new(0, 8)
+
+    local antiFlingBtn = Instance.new("TextButton")
+    antiFlingBtn.Size = UDim2.new(0, 146, 0, 25); antiFlingBtn.Position = UDim2.new(0, 12, 0, 175)
+    antiFlingBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
+    antiFlingBtn.BackgroundTransparency = 0.15
+    antiFlingBtn.Text = "Anti-Fling: OFF"; antiFlingBtn.TextColor3 = Color3.new(1, 1, 1)
+    antiFlingBtn.ZIndex = 4; antiFlingBtn.Parent = menu
+    Instance.new("UICorner", antiFlingBtn).CornerRadius = UDim.new(0, 8)
+
+    local desyncBtn = Instance.new("TextButton")
+    desyncBtn.Size = UDim2.new(0, 146, 0, 25); desyncBtn.Position = UDim2.new(0, 12, 0, 210)
+    desyncBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
+    desyncBtn.BackgroundTransparency = 0.15
+    desyncBtn.Text = "Desync: OFF"; desyncBtn.TextColor3 = Color3.new(1, 1, 1)
+    desyncBtn.ZIndex = 4; desyncBtn.Parent = menu
+    Instance.new("UICorner", desyncBtn).CornerRadius = UDim.new(0, 8)
+
+    local strafeBtn = Instance.new("TextButton")
+    strafeBtn.Size = UDim2.new(0, 146, 0, 25); strafeBtn.Position = UDim2.new(0, 12, 0, 245)
+    strafeBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
+    strafeBtn.BackgroundTransparency = 0.15
+    strafeBtn.Text = "Strafe: OFF"; strafeBtn.TextColor3 = Color3.new(1, 1, 1)
+    strafeBtn.ZIndex = 4; strafeBtn.Parent = menu
+    Instance.new("UICorner", strafeBtn).CornerRadius = UDim.new(0, 8)
+
+    local open = false
+    local function setOpen(s)
+        open = s
+        menu.Visible = open
+        if open then
+            local p = toggle.Position
+            menu.Position = UDim2.new(p.X.Scale, p.X.Offset + 64, p.Y.Scale, p.Y.Offset - 26)
+        end
+    end
+
+    local dragging = false
+    local dragStart, startPos
+    local clickStart = 0
+
+    toggle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = toggle.Position
+            clickStart = tick()
+        end
+    end)
+
+    toggle.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+            if tick() - clickStart < 0.2 and (input.Position - dragStart).Magnitude < 10 then
+                setOpen(not open)
+            end
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            toggle.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            if open then
+                menu.Position = UDim2.new(toggle.Position.X.Scale, toggle.Position.X.Offset + 64, toggle.Position.Y.Scale, toggle.Position.Y.Offset - 26)
+            end
+        end
+    end)
+
+    espBtn.MouseButton1Click:Connect(function()
+        Config.ESP = not Config.ESP
+        espBtn.Text = "ESP: " .. (Config.ESP and "ON" or "OFF")
+        espBtn.BackgroundColor3 = Config.ESP and Color3.fromRGB(40, 140, 80) or Color3.fromRGB(50, 50, 65)
+        if not Config.ESP then clearESP() end
+    end)
+
+    flyBtn.MouseButton1Click:Connect(function()
+        Config.Fly = not Config.Fly
+        flyBtn.Text = "Fly: " .. (Config.Fly and "ON" or "OFF")
+        flyBtn.BackgroundColor3 = Config.Fly and Color3.fromRGB(40, 140, 80) or Color3.fromRGB(50, 50, 65)
+        if Config.Fly then startFly(); if zoneContainer then zoneContainer.Visible = true end
+        else stopFly(); if zoneContainer then zoneContainer.Visible = false end end
+    end)
+
+    noclipBtn.MouseButton1Click:Connect(function()
+        Config.NoClip = not Config.NoClip
+        noclipBtn.Text = "NoClip: " .. (Config.NoClip and "ON" or "OFF")
+        noclipBtn.BackgroundColor3 = Config.NoClip and Color3.fromRGB(40, 140, 80) or Color3.fromRGB(50, 50, 65)
+    end)
+
+    flingBtn.MouseButton1Click:Connect(function()
+        Config.FlingMode = not Config.FlingMode
+        flingBtn.Text = "Fling: " .. (Config.FlingMode and "ON" or "OFF")
+        flingBtn.BackgroundColor3 = Config.FlingMode and Color3.fromRGB(40, 140, 80) or Color3.fromRGB(50, 50, 65)
+        
+        if Config.FlingMode then
+            startFling()
+        else
+            stopFling()
+        end
+    end)
+
+    antiFlingBtn.MouseButton1Click:Connect(function()
+        Config.AntiFling = not Config.AntiFling
+        antiFlingBtn.Text = "Anti-Fling: " .. (Config.AntiFling and "ON" or "OFF")
+        antiFlingBtn.BackgroundColor3 = Config.AntiFling and Color3.fromRGB(40, 140, 80) or Color3.fromRGB(50, 50, 65)
+        
+        if Config.AntiFling then
+            startAntiFling()
+        else
+            stopAntiFling()
+        end
+    end)
+
+    desyncBtn.MouseButton1Click:Connect(function()
+        Config.DesyncMode = not Config.DesyncMode
+        desyncBtn.Text = "Desync: " .. (Config.DesyncMode and "ON" or "OFF")
+        desyncBtn.BackgroundColor3 = Config.DesyncMode and Color3.fromRGB(40, 140, 80) or Color3.fromRGB(50, 50, 65)
+        
+        if Config.DesyncMode then
+            startDesync()
+        else
+            stopDesync()
+        end
+    end)
+
+    strafeBtn.MouseButton1Click:Connect(function()
+        Config.StrafeMode = not Config.StrafeMode
+        strafeBtn.Text = "Strafe: " .. (Config.StrafeMode and "ON" or "OFF")
+        strafeBtn.BackgroundColor3 = Config.StrafeMode and Color3.fromRGB(40, 140, 80) or Color3.fromRGB(50, 50, 65)
+        
+        if Config.StrafeMode then
+            startStrafe()
+        else
+            stopStrafe()
+        end
+    end)
+
+    createMoveZones(gui)
+end
+
+createGUI()
+
+RunService.Stepped:Connect(function()
+    if Config.ESP then updateESP() end
+    
+    if Config.NoClip then
+        local char = LocalPlayer.Character
+        if char then
+            for _, part in ipairs(char:GetDescendants()) do
+                if part:IsA("BasePart") and part.CanCollide then
+                    part.CanCollide = false
+                end
+            end
+        end
+    end
+end)
+
+LocalPlayer.CharacterAdded:Connect(function()
+    clearESP()
+    
+    Config.NoClip = false
+    if noclipBtnRef then
+        noclipBtnRef.Text = "NoClip: OFF"
+        noclipBtnRef.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
+    end
+    
+    if Config.Fly then
+        stopFly()
+        task.wait(0.5)
+        if Config.Fly then startFly() end
+    end
+    
+    if Config.FlingMode then
+        stopFling()
+    end
+    
+    if Config.DesyncMode then
+        stopDesync()
+    end
+end)
