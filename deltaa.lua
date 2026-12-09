@@ -1,731 +1,564 @@
 -- =========================================================
--- Universal: ESP + Fly + NoClip + Fling + Anti-Fling + Desync + Strafe
+-- MM2 Mobile Script v5 — Delta Executor
+-- ESP + Auto Gun + Auto Weapon (Auto-Aim) + Fly + NoClip
 -- =========================================================
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local LocalPlayer = Players.LocalPlayer
+local g = getgenv or (function() return _G end)
+if g().MM2V5 then return end
+g().MM2V5 = true
 
-local Config = {
-    ESP = false, Fly = false, NoClip = false, FlingMode = false,
-    AntiFling = false, DesyncMode = false, StrafeMode = false,
-    FlySpeed = 80, FlySmoothness = 10, ESPDistance = 1000,
-    DesyncSpeed = 1.5, DesyncWidth = 1.0, StrafeSpeed = 45,
-}
+local plrs = game:GetService("Players")
+local run = game:GetService("RunService")
+local uis = game:GetService("UserInputService")
+local lp = plrs.LocalPlayer
 
-local FlyAnimId  = "rbxassetid://619543231"
-local IdleAnimId = "rbxassetid://616006778"
-local MenuIconId = "rbxassetid://124072245683687"
-local ESPColor = Color3.fromRGB(160, 32, 240)
+local C = {esp=false, autogun=false, autoweapon=false, fly=false, noclip=false, speed=80}
+local PURPLE = Color3.fromRGB(180,50,255)
+local GREEN = Color3.fromRGB(0,220,100)
+local GRAY = Color3.fromRGB(60,60,80)
+local IMG = "rbxassetid://124072245683687"
 
-local espObjects = {}
-local flyConn, antiGrav, flyTrack, idleTrack
-local animState = "idle", currentVelocity = Vector3.zero
-local zoneMoveZ, zoneMoveX = 0, 0
-local zoneContainer, noclipBtnRef = nil, nil
+local espT = {}
+local flyConn, ncConn
+local bv, bg
+local guiOpen = false
+local flyDir = {w=false, a=false, s=false, d=false}
+local flyBtns = nil
 
-local flingConn, flingSpin, savedPosition, savedRotation, flingReturnTask = nil, nil, nil, nil, nil
-local antiFlingConn = nil
-local desyncConn, desyncBasePos, desyncTime = nil, nil, 0
-local strafeConn = nil
+local autoGunState = "idle"
+local basePos = nil
 
--- ===== ESP =====
-local function clearESP()
-    for _, obj in pairs(espObjects) do if obj and obj.Parent then obj:Destroy() end end
-    espObjects = {}
+local function getRole(plr)
+    local char = plr.Character
+    if not char then return "Innocent" end
+    local backpack = plr.Backpack
+    local hasKnife = false
+    local hasGun = false
+    local function checkTools(parent)
+        for _, child in ipairs(parent:GetChildren()) do
+            if child:IsA("Tool") then
+                local name = child.Name:lower()
+                if name:find("knife") or name:find("red") then hasKnife = true end
+                if name:find("gun") or name:find("sheriff") or name:find("revolver") then hasGun = true end
+            end
+        end
+    end
+    checkTools(char)
+    checkTools(backpack)
+    if hasKnife then return "Murderer" end
+    if hasGun then return "Sheriff" end
+    return "Innocent"
 end
 
-local function updateESP()
-    if not Config.ESP then return end
-    local lpChar = LocalPlayer.Character
-    local lpRoot = lpChar and lpChar:FindFirstChild("HumanoidRootPart")
-    if not lpRoot then return end
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer then
-            local char = plr.Character
-            local root = char and char:FindFirstChild("HumanoidRootPart")
-            local hum = char and char:FindFirstChild("Humanoid")
-            if char and root and hum and hum.Health > 0 then
-                local inRange = (root.Position - lpRoot.Position).Magnitude <= Config.ESPDistance
-                if inRange then
-                    if not espObjects[plr] or not espObjects[plr].Parent then
-                        local hl = Instance.new("Highlight")
-                        hl.Name = "Universal_ESP"
-                        hl.Adornee = char
-                        hl.FillColor = ESPColor
-                        hl.FillTransparency = 0.55
-                        hl.OutlineColor = ESPColor
-                        hl.OutlineTransparency = 0
-                        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                        hl.Parent = char
-                        espObjects[plr] = hl
+local function getRoleColor(role)
+    if role == "Murderer" then return Color3.fromRGB(255,50,50) end
+    if role == "Sheriff" then return Color3.fromRGB(50,100,255) end
+    return Color3.fromRGB(50,255,50)
+end
+
+local function espLoop()
+    if not C.esp then return end
+    local lc = lp.Character
+    local lr = lc and lc:FindFirstChild("HumanoidRootPart")
+    if not lr then return end
+    for _,p in ipairs(plrs:GetPlayers()) do
+        if p~=lp then
+            local ch = p.Character
+            local rt = ch and ch:FindFirstChild("HumanoidRootPart")
+            local hm = ch and ch:FindFirstChild("Humanoid")
+            if ch and rt and hm and hm.Health>0 then
+                if (rt.Position-lr.Position).Magnitude<=1000 then
+                    local role = getRole(p)
+                    local color = getRoleColor(role)
+                    if not espT[p] or not espT[p].Parent then
+                        local h = Instance.new("Highlight")
+                        h.Name="MM2_ESP"
+                        h.Adornee=ch
+                        h.FillColor=color
+                        h.FillTransparency=0.55
+                        h.OutlineColor=color
+                        h.OutlineTransparency=0
+                        h.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop
+                        h.Parent=ch
+                        espT[p]=h
+                    else
+                        espT[p].FillColor = color
+                        espT[p].OutlineColor = color
                     end
-                elseif espObjects[plr] then
-                    espObjects[plr]:Destroy()
-                    espObjects[plr] = nil
+                elseif espT[p] then
+                    espT[p]:Destroy(); espT[p]=nil
                 end
-            elseif espObjects[plr] then
-                espObjects[plr]:Destroy()
-                espObjects[plr] = nil
+            elseif espT[p] then
+                espT[p]:Destroy(); espT[p]=nil
             end
         end
     end
 end
 
--- ===== FLY =====
-local function loadAnim(animator, id, priority)
-    local ok, track = pcall(function()
-        local anim = Instance.new("Animation")
-        anim.AnimationId = id
-        return animator:LoadAnimation(anim)
-    end)
-    if ok and track then
-        track.Looped = true
-        track.Priority = priority
-        return track
+local function findDroppedGun()
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("Tool") and (obj.Name:lower():find("gun") or obj.Name:lower():find("revolver")) then
+            local parent = obj.Parent
+            local isHeld = false
+            for _, p in ipairs(plrs:GetPlayers()) do
+                if parent == p.Character or parent == p.Backpack then
+                    isHeld = true
+                    break
+                end
+            end
+            if not isHeld and obj:FindFirstChild("Handle") then
+                return obj
+            end
+        end
     end
     return nil
 end
 
-local function setAnimState(state)
-    if animState == state then return end
-    animState = state
-    if state == "fly" then
-        if idleTrack and idleTrack.IsPlaying then idleTrack:Stop(0.2) end
-        if flyTrack and not flyTrack.IsPlaying then flyTrack:Play(0.2) end
-    else
-        if flyTrack and flyTrack.IsPlaying then flyTrack:Stop(0.2) end
-        if idleTrack and not idleTrack.IsPlaying then idleTrack:Play(0.2) end
+local function hasGunInInventory()
+    for _, t in ipairs(lp.Backpack:GetChildren()) do
+        if t:IsA("Tool") and (t.Name:lower():find("gun") or t.Name:lower():find("revolver")) then return true end
     end
-end
-
-local function startFly()
-    local char = LocalPlayer.Character
-    if not char then return end
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    local hum = char:FindFirstChild("Humanoid")
-    if not hrp or not hum then return end
-    hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
-    hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
-    hum:ChangeState(Enum.HumanoidStateType.Running)
-    hrp.AssemblyLinearVelocity = Vector3.zero
-    antiGrav = Instance.new("BodyForce")
-    antiGrav.Force = Vector3.new(0, workspace.Gravity * hrp.AssemblyMass, 0)
-    antiGrav.Parent = hrp
-    currentVelocity = Vector3.zero
-    zoneMoveZ, zoneMoveX = 0, 0
-    flyTrack, idleTrack = nil, nil
-    local animator = hum:FindFirstChildOfClass("Animator")
-    if animator then
-        flyTrack  = loadAnim(animator, FlyAnimId,  Enum.AnimationPriority.Action4)
-        idleTrack = loadAnim(animator, IdleAnimId, Enum.AnimationPriority.Action4)
-    end
-    animState = "idle"
-    if idleTrack then idleTrack:Play(0.2) end
-    flyConn = RunService.RenderStepped:Connect(function(dt)
-        if not Config.Fly or not antiGrav then return end
-        local c = LocalPlayer.Character
-        if not c then return end
-        local root = c:FindFirstChild("HumanoidRootPart")
-        if not root then return end
-        root.AssemblyLinearVelocity = Vector3.zero
-        antiGrav.Force = Vector3.new(0, workspace.Gravity * root.AssemblyMass, 0)
-        local cam = workspace.CurrentCamera
-        local targetVel = Vector3.zero
-        if zoneMoveZ ~= 0 or zoneMoveX ~= 0 then
-            local look = cam.CFrame.LookVector
-            local right = cam.CFrame.RightVector
-            local dir = look * zoneMoveZ + right * zoneMoveX
-            if dir.Magnitude > 0.01 then targetVel = dir.Unit * Config.FlySpeed end
-        end
-        if targetVel.Magnitude > 0.1 then setAnimState("fly") else setAnimState("idle") end
-        currentVelocity = currentVelocity:Lerp(targetVel, math.clamp(Config.FlySmoothness * dt, 0, 1))
-        root.CFrame = root.CFrame + (currentVelocity * dt)
-    end)
-end
-
-local function stopFly()
-    if flyConn then flyConn:Disconnect() flyConn = nil end
-    if antiGrav then antiGrav:Destroy() antiGrav = nil end
-    if flyTrack and flyTrack.IsPlaying then flyTrack:Stop(0.3) end
-    if idleTrack and idleTrack.IsPlaying then idleTrack:Stop(0.3) end
-    flyTrack, idleTrack = nil, nil
-    currentVelocity = Vector3.zero
-    animState = "none"
-    zoneMoveZ, zoneMoveX = 0, 0
-    local char = LocalPlayer.Character
+    local char = lp.Character
     if char then
-        local hum = char:FindFirstChild("Humanoid")
-        if hum then 
-            hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
-            hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
-            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
-            hum.WalkSpeed = 16
+        local t = char:FindFirstChildOfClass("Tool")
+        if t and (t.Name:lower():find("gun") or t.Name:lower():find("revolver")) then return true end
+    end
+    return false
+end
+
+local function autoGunLoop()
+    if not C.autogun then
+        autoGunState = "idle"
+        basePos = nil
+        return
+    end
+    local char = lp.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    if autoGunState == "idle" then
+        local gun = findDroppedGun()
+        if gun then
+            basePos = hrp.CFrame
+            hrp.CFrame = CFrame.new(gun.Handle.Position + Vector3.new(0, 3, 0))
+            autoGunState = "toGun"
         end
+    elseif autoGunState == "toGun" then
+        if hasGunInInventory() then
+            autoGunState = "toBase"
+        end
+    elseif autoGunState == "toBase" then
+        if basePos then
+            hrp.CFrame = basePos
+        end
+        autoGunState = "idle"
+        basePos = nil
     end
 end
 
--- ===== FLING =====
-local function startFling()
-    local char = LocalPlayer.Character
-    if not char then return end
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-    savedPosition = hrp.Position
-    savedRotation = hrp.CFrame.LookVector
-    if flingSpin then flingSpin:Destroy() end
-    flingSpin = Instance.new("BodyAngularVelocity")
-    flingSpin.AngularVelocity = Vector3.new(999999, 999999, 999999)
-    flingSpin.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
-    flingSpin.Parent = hrp
-    for _, part in ipairs(char:GetDescendants()) do
-        if part:IsA("BasePart") then part.CanCollide = false end
-    end
-    if flingConn then flingConn:Disconnect() end
-    flingConn = RunService.Heartbeat:Connect(function()
-        if not Config.FlingMode then return end
-        local c = LocalPlayer.Character
-        if not c then return end
-        local root = c:FindFirstChild("HumanoidRootPart")
-        if not root then return end
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if plr ~= LocalPlayer then
-                local eChar = plr.Character
-                if eChar then
-                    local eRoot = eChar:FindFirstChild("HumanoidRootPart")
-                    if eRoot and (eRoot.Position - root.Position).Magnitude <= 4 then
-                        eRoot.AssemblyLinearVelocity = Vector3.new(0, 1000, 0)
-                        local eSpin = Instance.new("BodyAngularVelocity")
-                        eSpin.AngularVelocity = Vector3.new(999999, 999999, 999999)
-                        eSpin.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
-                        eSpin.Parent = eRoot
-                        task.delay(2, function() if eSpin then eSpin:Destroy() end end)
+local function findTarget(role)
+    local char = lp.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return nil end
+    local best = nil
+    local bestDist = math.huge
+    for _,p in ipairs(plrs:GetPlayers()) do
+        if p~=lp then
+            local ech = p.Character
+            local ehrp = ech and ech:FindFirstChild("HumanoidRootPart")
+            local ehm = ech and ech:FindFirstChild("Humanoid")
+            if ech and ehrp and ehm and ehm.Health>0 then
+                local myRole = getRole(p)
+                if (role == "Murderer" and myRole == "Sheriff") or (role == "Sheriff" and myRole == "Murderer") then
+                    local dist = (ehrp.Position-hrp.Position).Magnitude
+                    if dist < bestDist then
+                        bestDist = dist
+                        best = {plr=p, char=ech, hrp=ehrp, dist=dist}
                     end
                 end
             end
         end
-    end)
+    end
+    return best
 end
 
-local function stopFling()
-    if flingConn then flingConn:Disconnect() flingConn = nil end
-    if flingSpin then flingSpin:Destroy() flingSpin = nil end
-    if flingReturnTask then task.cancel(flingReturnTask) flingReturnTask = nil end
-    local char = LocalPlayer.Character
+local function hasLineOfSight(targetHrp)
+    local char = lp.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return false end
+    local direction = targetHrp.Position - hrp.Position
+    local rayParams = RaycastParams.new()
+    rayParams.FilterDescendantsInstances = {char}
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    local result = workspace:Raycast(hrp.Position, direction, rayParams)
+    if result and result.Instance then
+        if not targetHrp:IsDescendantOf(result.Instance.Parent) and result.Instance.Parent ~= targetHrp.Parent then
+            return false
+        end
+    end
+    return true
+end
+
+local function equipTool(name)
+    local char = lp.Character
+    if not char then return nil end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then return nil end
+    local tool = char:FindFirstChild(name) or lp.Backpack:FindFirstChild(name)
+    if tool then
+        if tool.Parent ~= char then pcall(function() hum:EquipTool(tool) end) end
+        return tool
+    end
+    return nil
+end
+
+local function unequipTools()
+    local char = lp.Character
     if char then
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        local hum = char:FindFirstChild("Humanoid")
-        if hrp then
-            hrp.AssemblyAngularVelocity = Vector3.zero
-            hrp.AssemblyLinearVelocity = Vector3.zero
-            hrp.CFrame = CFrame.new(hrp.Position, hrp.Position + Vector3.new(0, 0, -1))
-        end
-        task.wait(0.25)
-        if savedPosition and hrp then
-            hrp.AssemblyAngularVelocity = Vector3.zero
-            hrp.AssemblyLinearVelocity = Vector3.zero
-            hrp.CFrame = CFrame.new(savedPosition, savedPosition + (savedRotation or Vector3.new(0,0,-1)))
-        end
-        for _, part in ipairs(char:GetDescendants()) do
-            if part:IsA("BasePart") then part.CanCollide = true end
-        end
-        if hum then
-            hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
-            hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
-            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
-        end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then pcall(function() hum:UnequipTools() end) end
     end
 end
 
--- ===== ANTI-FLING =====
-local function startAntiFling()
-    if antiFlingConn then antiFlingConn:Disconnect() end
-    antiFlingConn = RunService.Heartbeat:Connect(function()
-        if not Config.AntiFling then return end
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if plr ~= LocalPlayer then
-                local char = plr.Character
-                if char then
-                    local hrp = char:FindFirstChild("HumanoidRootPart")
-                    if hrp then
-                        if hrp.AssemblyAngularVelocity.Magnitude > 100 or hrp.AssemblyLinearVelocity.Magnitude > 500 then
-                            for _, part in ipairs(char:GetDescendants()) do
-                                if part:IsA("BasePart") then part.CanCollide = false end
-                            end
-                            hrp.AssemblyAngularVelocity = Vector3.zero
-                            hrp.AssemblyLinearVelocity = Vector3.zero
-                        end
+local function autoWeaponLoop()
+    if not C.autoweapon then return end
+    local myRole = getRole(lp)
+    
+    if myRole == "Sheriff" then
+        local murderer = findTarget("Sheriff")
+        if murderer and murderer.dist <= 150 then
+            if hasLineOfSight(murderer.hrp) then
+                -- AUTO AIM: наводим камеру на голову убийцы
+                local cam = workspace.CurrentCamera
+                local targetPos = murderer.hrp.Position + Vector3.new(0, 2, 0)
+                cam.CFrame = CFrame.new(cam.CFrame.Position, targetPos)
+                
+                local gun = equipTool("Gun") or equipTool("Revolver")
+                if gun then 
+                    pcall(function() gun:Activate() end) 
+                end
+            end
+        end
+    elseif myRole == "Murderer" then
+        local sheriff = findTarget("Murderer")
+        local char = lp.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        local closestPlayer = nil
+        local closestDist = 15
+        for _,p in ipairs(plrs:GetPlayers()) do
+            if p~=lp then
+                local ech = p.Character
+                local ehrp = ech and ech:FindFirstChild("HumanoidRootPart")
+                local ehm = ech and ech:FindFirstChild("Humanoid")
+                if ech and ehrp and ehm and ehm.Health>0 then
+                    local dist = (ehrp.Position-hrp.Position).Magnitude
+                    if dist < closestDist then
+                        closestDist = dist
+                        closestPlayer = {char=ech, hrp=ehrp}
                     end
                 end
             end
         end
-    end)
-end
-
-local function stopAntiFling()
-    if antiFlingConn then antiFlingConn:Disconnect() antiFlingConn = nil end
-end
-
--- ===== DESYNC =====
-local function startDesync()
-    local char = LocalPlayer.Character
-    if not char then return end
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-    desyncBasePos = hrp.Position
-    desyncTime = 0
-    if desyncConn then desyncConn:Disconnect() end
-    desyncConn = RunService.Heartbeat:Connect(function(dt)
-        if not Config.DesyncMode then return end
-        local c = LocalPlayer.Character
-        if not c then return end
-        local root = c:FindFirstChild("HumanoidRootPart")
-        if not root then return end
-        desyncTime = desyncTime + dt
-        local myVel = root.AssemblyLinearVelocity
-        if myVel.Magnitude > 1 then
-            desyncBasePos = desyncBasePos + myVel * dt
+        if closestPlayer then
+            local knife = equipTool("Knife") or equipTool("Red Knife")
+            if knife then
+                pcall(function() knife:Activate() end)
+                task.wait(0.1)
+                unequipTools()
+            end
+        elseif sheriff and sheriff.dist > 20 then
+            local knife = equipTool("Knife") or equipTool("Red Knife")
+            if knife then pcall(function() knife:Activate() end) end
         end
-        local sway = math.sin(desyncTime * Config.DesyncSpeed * math.pi) * Config.DesyncWidth
+    end
+end
+
+local function flyStart()
+    local ch = lp.Character
+    if not ch then return end
+    local root = ch:FindFirstChild("HumanoidRootPart")
+    local hum = ch:FindFirstChildOfClass("Humanoid")
+    if not root or not hum then return end
+    hum.PlatformStand = true
+    bv = Instance.new("BodyVelocity")
+    bv.MaxForce = Vector3.new(1e5,1e5,1e5)
+    bv.Velocity = Vector3.zero
+    bv.Parent = root
+    bg = Instance.new("BodyGyro")
+    bg.MaxTorque = Vector3.new(1e5,1e5,1e5)
+    bg.P = 1e4
+    bg.CFrame = root.CFrame
+    bg.Parent = root
+    flyConn = run.RenderStepped:Connect(function()
+        if not C.fly or not bv or not bg then return end
         local cam = workspace.CurrentCamera
-        local right = cam.CFrame.RightVector
-        local targetVel = right * sway * 10
-        root.AssemblyLinearVelocity = Vector3.new(targetVel.X, 0, targetVel.Z)
+        if not cam then return end
+        bg.CFrame = cam.CFrame
+        local dir = Vector3.zero
+        if flyDir.w then dir = dir + cam.CFrame.LookVector end
+        if flyDir.s then dir = dir - cam.CFrame.LookVector end
+        if flyDir.a then dir = dir - cam.CFrame.RightVector end
+        if flyDir.d then dir = dir + cam.CFrame.RightVector end
+        bv.Velocity = dir.Magnitude>0.01 and dir.Unit*C.speed or Vector3.zero
     end)
 end
 
-local function stopDesync()
-    if desyncConn then desyncConn:Disconnect() desyncConn = nil end
-    desyncBasePos = nil
-    desyncTime = 0
-end
-
--- ===== STRAFE =====
-local function startStrafe()
-    local char = LocalPlayer.Character
-    if not char then return end
-    local hum = char:FindFirstChild("Humanoid")
-    if not hum then return end
-    hum.WalkSpeed = Config.StrafeSpeed
-    if strafeConn then strafeConn:Disconnect() end
-    strafeConn = RunService.RenderStepped:Connect(function(dt)
-        if not Config.StrafeMode then return end
-        local c = LocalPlayer.Character
-        if not c then return end
-        local h = c:FindFirstChild("Humanoid")
-        if not h then return end
-        local root = c:FindFirstChild("HumanoidRootPart")
-        if not root then return end
-        local moveDir = h.MoveDirection
-        if moveDir.Magnitude > 0.1 then
-            local cam = workspace.CurrentCamera
-            local right = cam.CFrame.RightVector
-            local sideDir = right * (moveDir.X > 0 and 1 or -1)
-            if math.abs(moveDir.X) < 0.1 then sideDir = right end
-            if math.abs(moveDir.X) > 0.5 then
-                root.CFrame = CFrame.lookAt(root.Position, root.Position + sideDir)
-            end
-        end
-    end)
-end
-
-local function stopStrafe()
-    if strafeConn then strafeConn:Disconnect() strafeConn = nil end
-    local char = LocalPlayer.Character
-    if char then
-        local hum = char:FindFirstChild("Humanoid")
+local function flyStop()
+    if flyConn then flyConn:Disconnect(); flyConn=nil end
+    if bv then bv:Destroy(); bv=nil end
+    if bg then bg:Destroy(); bg=nil end
+    local ch = lp.Character
+    if ch then
+        local hum = ch:FindFirstChildOfClass("Humanoid")
         if hum then
-            hum.WalkSpeed = 16
+            hum.PlatformStand = false
+            pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+        end
+    end
+    flyDir = {w=false, a=false, s=false, d=false}
+    if flyBtns then flyBtns.Visible = false end
+end
+
+local function ncStart()
+    ncConn = run.Stepped:Connect(function()
+        if not C.noclip then return end
+        local ch = lp.Character
+        if not ch then return end
+        local hrp = ch:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        local ray = Ray.new(hrp.Position, Vector3.new(0,-3,0))
+        local hit = workspace:FindPartOnRay(ray, ch)
+        for _,p in ipairs(ch:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = (hit and p==hit) end
+        end
+    end)
+end
+
+local function ncStop()
+    if ncConn then ncConn:Disconnect(); ncConn=nil end
+    local ch = lp.Character
+    if ch then
+        for _,p in ipairs(ch:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide=true end
         end
     end
 end
 
--- ===== СЕНСОРНЫЕ ЗОНЫ =====
-local function createMoveZones(parentGui)
-    if zoneContainer then zoneContainer:Destroy() end
-    zoneContainer = Instance.new("Frame")
-    zoneContainer.Name = "ZoneFrame"
-    zoneContainer.Size = UDim2.new(0, 220, 0, 220)
-    zoneContainer.Position = UDim2.new(0, 20, 1, -250)
-    zoneContainer.BackgroundTransparency = 1
-    zoneContainer.Visible = false
-    zoneContainer.ZIndex = 5
-    zoneContainer.Parent = parentGui
+local starts = {esp=function() end, autogun=function() end, autoweapon=function() end, fly=flyStart, noclip=ncStart}
+local stops = {
+    esp=function() for _,v in pairs(espT) do if v and v.Parent then v:Destroy() end end espT={} end,
+    autogun=function() autoGunState="idle"; basePos=nil end,
+    autoweapon=function() end,
+    fly=flyStop, noclip=ncStop
+}
+local labels = {esp="ESP", autogun="AUTO GUN", autoweapon="AUTO WEAPON", fly="FLY", noclip="NOCLIP"}
+local btns = {}
 
-    local function setupBtn(btn, z, x)
-        btn.MouseButton1Down:Connect(function() if z then zoneMoveZ = z end if x then zoneMoveX = x end end)
-        btn.MouseButton1Up:Connect(function() if z then zoneMoveZ = 0 end if x then zoneMoveX = 0 end end)
-        btn.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.Touch then if z then zoneMoveZ = z end if x then zoneMoveX = x end end end)
-        btn.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.Touch then if z then zoneMoveZ = 0 end if x then zoneMoveX = 0 end end end)
-    end
-
-    local upBtn = Instance.new("TextButton")
-    upBtn.Size = UDim2.new(1, 0, 0.45, 0); upBtn.Position = UDim2.new(0, 0, 0, 0)
-    upBtn.BackgroundTransparency = 0.8; upBtn.BackgroundColor3 = Color3.fromRGB(40, 140, 80)
-    upBtn.Parent = zoneContainer; setupBtn(upBtn, 1, nil)
-
-    local downBtn = Instance.new("TextButton")
-    downBtn.Size = UDim2.new(1, 0, 0.45, 0); downBtn.Position = UDim2.new(0, 0, 0.55, 0)
-    downBtn.BackgroundTransparency = 0.8; downBtn.BackgroundColor3 = Color3.fromRGB(200, 60, 60)
-    downBtn.Parent = zoneContainer; setupBtn(downBtn, -1, nil)
-
-    local leftBtn = Instance.new("TextButton")
-    leftBtn.Size = UDim2.new(0.45, 0, 0.45, 0); leftBtn.Position = UDim2.new(0, 0, 0.275, 0)
-    leftBtn.BackgroundTransparency = 0.8; leftBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 140)
-    leftBtn.Parent = zoneContainer; setupBtn(leftBtn, nil, -1)
-
-    local rightBtn = Instance.new("TextButton")
-    rightBtn.Size = UDim2.new(0.45, 0, 0.45, 0); rightBtn.Position = UDim2.new(0.55, 0, 0.275, 0)
-    rightBtn.BackgroundTransparency = 0.8; rightBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 140)
-    rightBtn.Parent = zoneContainer; setupBtn(rightBtn, nil, 1)
+local function refresh(k)
+    local b = btns[k]
+    if not b then return end
+    local on = C[k]
+    b.Text = labels[k]..": "..(on and "ON" or "OFF")
+    b.BackgroundColor3 = on and GREEN or GRAY
 end
 
--- ===== GUI =====
-local function createGUI()
-    local gui = Instance.new("ScreenGui")
-    gui.Name = "Universal_MiniGUI"
-    gui.ResetOnSpawn = false
-    gui.DisplayOrder = 999999
-    gui.IgnoreGuiInset = true
-    gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
-
-    local toggle = Instance.new("TextButton")
-    toggle.Size = UDim2.new(0, 56, 0, 56)
-    toggle.Position = UDim2.new(0, 15, 0.5, -28)
-    toggle.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
-    toggle.Text = ""
-    toggle.AutoButtonColor = false
-    toggle.Active = true
-    toggle.ZIndex = 2
-    toggle.Parent = gui
-    Instance.new("UICorner", toggle).CornerRadius = UDim.new(0, 16)
-
-    local toggleImg = Instance.new("ImageLabel")
-    toggleImg.Size = UDim2.new(1, -6, 1, -6)
-    toggleImg.Position = UDim2.new(0, 3, 0, 3)
-    toggleImg.BackgroundTransparency = 1
-    toggleImg.Image = MenuIconId
-    toggleImg.ZIndex = 3
-    toggleImg.Parent = toggle
-    Instance.new("UICorner", toggleImg).CornerRadius = UDim.new(0, 14)
-
-    local toggleStroke = Instance.new("UIStroke")
-    toggleStroke.Color = Color3.fromRGB(160, 32, 240)
-    toggleStroke.Thickness = 2
-    toggleStroke.Transparency = 0.2
-    toggleStroke.Parent = toggle
-
-    local menu = Instance.new("Frame")
-    menu.Size = UDim2.new(0, 170, 0, 290)
-    menu.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
-    menu.BackgroundTransparency = 0.15
-    menu.Visible = false
-    menu.ZIndex = 2
-    menu.Parent = gui
-    Instance.new("UICorner", menu).CornerRadius = UDim.new(0, 16)
-
-    local menuBg = Instance.new("ImageLabel")
-    menuBg.Name = "Background"
-    menuBg.Size = UDim2.new(1, 0, 1, 0)
-    menuBg.Position = UDim2.new(0, 0, 0, 0)
-    menuBg.BackgroundTransparency = 1
-    menuBg.Image = MenuIconId
-    menuBg.ScaleType = Enum.ScaleType.Crop
-    menuBg.ImageTransparency = 0.75
-    menuBg.ZIndex = 2
-    menuBg.Parent = menu
-    Instance.new("UICorner", menuBg).CornerRadius = UDim.new(0, 16)
-
-    local menuStroke = Instance.new("UIStroke")
-    menuStroke.Color = Color3.fromRGB(160, 32, 240)
-    menuStroke.Thickness = 2
-    menuStroke.Transparency = 0.2
-    menuStroke.Parent = menu
-
-    local menuOverlay = Instance.new("Frame")
-    menuOverlay.Size = UDim2.new(1, 0, 1, 0)
-    menuOverlay.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
-    menuOverlay.BackgroundTransparency = 0.5
-    menuOverlay.BorderSizePixel = 0
-    menuOverlay.ZIndex = 3
-    menuOverlay.Parent = menu
-    Instance.new("UICorner", menuOverlay).CornerRadius = UDim.new(0, 16)
-
-    local speedLabel = Instance.new("TextLabel")
-    speedLabel.Size = UDim2.new(0, 146, 0, 20); speedLabel.Position = UDim2.new(0, 12, 0, 68)
-    speedLabel.BackgroundTransparency = 1
-    speedLabel.Text = "Speed: " .. tostring(Config.FlySpeed)
-    speedLabel.TextColor3 = Color3.new(1, 1, 1)
-    speedLabel.TextXAlignment = Enum.TextXAlignment.Left
-    speedLabel.TextSize = 12
-    speedLabel.Font = Enum.Font.Gotham
-    speedLabel.ZIndex = 4; speedLabel.Parent = menu
-
-    local sliderBg = Instance.new("Frame")
-    sliderBg.Size = UDim2.new(0, 146, 0, 10); sliderBg.Position = UDim2.new(0, 12, 0, 90)
-    sliderBg.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
-    sliderBg.ZIndex = 4; sliderBg.Parent = menu
-    Instance.new("UICorner", sliderBg).CornerRadius = UDim.new(0, 5)
-
-    local sliderFill = Instance.new("Frame")
-    sliderFill.Size = UDim2.new(0.14, 0, 1, 0)
-    sliderFill.BackgroundColor3 = Color3.fromRGB(160, 32, 240)
-    sliderFill.ZIndex = 5; sliderFill.Parent = sliderBg
-    Instance.new("UICorner", sliderFill).CornerRadius = UDim.new(0, 5)
-
-    local sliderKnob = Instance.new("Frame")
-    sliderKnob.Size = UDim2.new(0, 16, 0, 16)
-    sliderKnob.Position = UDim2.new(0.14, -8, 0.5, -8)
-    sliderKnob.BackgroundColor3 = Color3.new(1, 1, 1)
-    sliderKnob.ZIndex = 6; sliderKnob.Parent = sliderBg
-    Instance.new("UICorner", sliderKnob).CornerRadius = UDim.new(0, 8)
-
-    local draggingSlider = false
-    local minSpeed = 10
-    local maxSpeed = 500
-
-    local function updateSlider(input)
-        local mouseX = input.Position.X
-        local sliderPos = sliderBg.AbsolutePosition.X
-        local sliderSize = sliderBg.AbsoluteSize.X
-        
-        local percent = math.clamp((mouseX - sliderPos) / sliderSize, 0, 1)
-        local newSpeed = math.floor(minSpeed + (maxSpeed - minSpeed) * percent)
-        
-        Config.FlySpeed = newSpeed
-        speedLabel.Text = "Speed: " .. tostring(newSpeed)
-        
-        sliderFill.Size = UDim2.new(percent, 0, 1, 0)
-        sliderKnob.Position = UDim2.new(percent, -8, 0.5, -8)
-    end
-
-    sliderBg.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            draggingSlider = true
-            updateSlider(input)
-        end
-    end)
-
-    sliderBg.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            draggingSlider = false
-        end
-    end)
-
-    UserInputService.InputChanged:Connect(function(input)
-        if draggingSlider and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            updateSlider(input)
-        end
-    end)
-
-    local espBtn = Instance.new("TextButton")
-    espBtn.Size = UDim2.new(0, 146, 0, 25); espBtn.Position = UDim2.new(0, 12, 0, 10)
-    espBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
-    espBtn.BackgroundTransparency = 0.15
-    espBtn.Text = "ESP: OFF"; espBtn.TextColor3 = Color3.new(1, 1, 1)
-    espBtn.ZIndex = 4; espBtn.Parent = menu
-    Instance.new("UICorner", espBtn).CornerRadius = UDim.new(0, 8)
-
-    local flyBtn = Instance.new("TextButton")
-    flyBtn.Size = UDim2.new(0, 146, 0, 25); flyBtn.Position = UDim2.new(0, 12, 0, 40)
-    flyBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
-    flyBtn.BackgroundTransparency = 0.15
-    flyBtn.Text = "Fly: OFF"; flyBtn.TextColor3 = Color3.new(1, 1, 1)
-    flyBtn.ZIndex = 4; flyBtn.Parent = menu
-    Instance.new("UICorner", flyBtn).CornerRadius = UDim.new(0, 8)
-
-    local noclipBtn = Instance.new("TextButton")
-    noclipBtn.Size = UDim2.new(0, 146, 0, 25); noclipBtn.Position = UDim2.new(0, 12, 0, 105)
-    noclipBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
-    noclipBtn.BackgroundTransparency = 0.15
-    noclipBtn.Text = "NoClip: OFF"; noclipBtn.TextColor3 = Color3.new(1, 1, 1)
-    noclipBtn.ZIndex = 4; noclipBtn.Parent = menu
-    Instance.new("UICorner", noclipBtn).CornerRadius = UDim.new(0, 8)
-    noclipBtnRef = noclipBtn
-
-    local flingBtn = Instance.new("TextButton")
-    flingBtn.Size = UDim2.new(0, 146, 0, 25); flingBtn.Position = UDim2.new(0, 12, 0, 140)
-    flingBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
-    flingBtn.BackgroundTransparency = 0.15
-    flingBtn.Text = "Fling: OFF"; flingBtn.TextColor3 = Color3.new(1, 1, 1)
-    flingBtn.ZIndex = 4; flingBtn.Parent = menu
-    Instance.new("UICorner", flingBtn).CornerRadius = UDim.new(0, 8)
-
-    local antiFlingBtn = Instance.new("TextButton")
-    antiFlingBtn.Size = UDim2.new(0, 146, 0, 25); antiFlingBtn.Position = UDim2.new(0, 12, 0, 175)
-    antiFlingBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
-    antiFlingBtn.BackgroundTransparency = 0.15
-    antiFlingBtn.Text = "Anti-Fling: OFF"; antiFlingBtn.TextColor3 = Color3.new(1, 1, 1)
-    antiFlingBtn.ZIndex = 4; antiFlingBtn.Parent = menu
-    Instance.new("UICorner", antiFlingBtn).CornerRadius = UDim.new(0, 8)
-
-    local desyncBtn = Instance.new("TextButton")
-    desyncBtn.Size = UDim2.new(0, 146, 0, 25); desyncBtn.Position = UDim2.new(0, 12, 0, 210)
-    desyncBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
-    desyncBtn.BackgroundTransparency = 0.15
-    desyncBtn.Text = "Desync: OFF"; desyncBtn.TextColor3 = Color3.new(1, 1, 1)
-    desyncBtn.ZIndex = 4; desyncBtn.Parent = menu
-    Instance.new("UICorner", desyncBtn).CornerRadius = UDim.new(0, 8)
-
-    local strafeBtn = Instance.new("TextButton")
-    strafeBtn.Size = UDim2.new(0, 146, 0, 25); strafeBtn.Position = UDim2.new(0, 12, 0, 245)
-    strafeBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
-    strafeBtn.BackgroundTransparency = 0.15
-    strafeBtn.Text = "Strafe: OFF"; strafeBtn.TextColor3 = Color3.new(1, 1, 1)
-    strafeBtn.ZIndex = 4; strafeBtn.Parent = menu
-    Instance.new("UICorner", strafeBtn).CornerRadius = UDim.new(0, 8)
-
-    local open = false
-    local function setOpen(s)
-        open = s
-        menu.Visible = open
-        if open then
-            local p = toggle.Position
-            menu.Position = UDim2.new(p.X.Scale, p.X.Offset + 64, p.Y.Scale, p.Y.Offset - 26)
-        end
-    end
-
-    local dragging = false
-    local dragStart, startPos
-    local clickStart = 0
-
-    toggle.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            dragStart = input.Position
-            startPos = toggle.Position
-            clickStart = tick()
-        end
-    end)
-
-    toggle.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
-            if tick() - clickStart < 0.2 and (input.Position - dragStart).Magnitude < 10 then
-                setOpen(not open)
-            end
-        end
-    end)
-
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = input.Position - dragStart
-            toggle.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-            if open then
-                menu.Position = UDim2.new(toggle.Position.X.Scale, toggle.Position.X.Offset + 64, toggle.Position.Y.Scale, toggle.Position.Y.Offset - 26)
-            end
-        end
-    end)
-
-    espBtn.MouseButton1Click:Connect(function()
-        Config.ESP = not Config.ESP
-        espBtn.Text = "ESP: " .. (Config.ESP and "ON" or "OFF")
-        espBtn.BackgroundColor3 = Config.ESP and Color3.fromRGB(40, 140, 80) or Color3.fromRGB(50, 50, 65)
-        if not Config.ESP then clearESP() end
-    end)
-
-    flyBtn.MouseButton1Click:Connect(function()
-        Config.Fly = not Config.Fly
-        flyBtn.Text = "Fly: " .. (Config.Fly and "ON" or "OFF")
-        flyBtn.BackgroundColor3 = Config.Fly and Color3.fromRGB(40, 140, 80) or Color3.fromRGB(50, 50, 65)
-        if Config.Fly then startFly(); if zoneContainer then zoneContainer.Visible = true end
-        else stopFly(); if zoneContainer then zoneContainer.Visible = false end end
-    end)
-
-    noclipBtn.MouseButton1Click:Connect(function()
-        Config.NoClip = not Config.NoClip
-        noclipBtn.Text = "NoClip: " .. (Config.NoClip and "ON" or "OFF")
-        noclipBtn.BackgroundColor3 = Config.NoClip and Color3.fromRGB(40, 140, 80) or Color3.fromRGB(50, 50, 65)
-    end)
-
-    flingBtn.MouseButton1Click:Connect(function()
-        Config.FlingMode = not Config.FlingMode
-        flingBtn.Text = "Fling: " .. (Config.FlingMode and "ON" or "OFF")
-        flingBtn.BackgroundColor3 = Config.FlingMode and Color3.fromRGB(40, 140, 80) or Color3.fromRGB(50, 50, 65)
-        
-        if Config.FlingMode then
-            startFling()
-        else
-            stopFling()
-        end
-    end)
-
-    antiFlingBtn.MouseButton1Click:Connect(function()
-        Config.AntiFling = not Config.AntiFling
-        antiFlingBtn.Text = "Anti-Fling: " .. (Config.AntiFling and "ON" or "OFF")
-        antiFlingBtn.BackgroundColor3 = Config.AntiFling and Color3.fromRGB(40, 140, 80) or Color3.fromRGB(50, 50, 65)
-        
-        if Config.AntiFling then
-            startAntiFling()
-        else
-            stopAntiFling()
-        end
-    end)
-
-    desyncBtn.MouseButton1Click:Connect(function()
-        Config.DesyncMode = not Config.DesyncMode
-        desyncBtn.Text = "Desync: " .. (Config.DesyncMode and "ON" or "OFF")
-        desyncBtn.BackgroundColor3 = Config.DesyncMode and Color3.fromRGB(40, 140, 80) or Color3.fromRGB(50, 50, 65)
-        
-        if Config.DesyncMode then
-            startDesync()
-        else
-            stopDesync()
-        end
-    end)
-
-    strafeBtn.MouseButton1Click:Connect(function()
-        Config.StrafeMode = not Config.StrafeMode
-        strafeBtn.Text = "Strafe: " .. (Config.StrafeMode and "ON" or "OFF")
-        strafeBtn.BackgroundColor3 = Config.StrafeMode and Color3.fromRGB(40, 140, 80) or Color3.fromRGB(50, 50, 65)
-        
-        if Config.StrafeMode then
-            startStrafe()
-        else
-            stopStrafe()
-        end
-    end)
-
-    createMoveZones(gui)
+local function toggle(k)
+    C[k] = not C[k]
+    if C[k] then starts[k]() else stops[k]() end
+    refresh(k)
+    if k=="fly" and flyBtns then flyBtns.Visible = C.fly end
 end
 
-createGUI()
+run.Heartbeat:Connect(function()
+    if C.esp then espLoop() end
+    if C.autogun then autoGunLoop() end
+    if C.autoweapon then autoWeaponLoop() end
+end)
 
-RunService.Stepped:Connect(function()
-    if Config.ESP then updateESP() end
-    
-    if Config.NoClip then
-        local char = LocalPlayer.Character
-        if char then
-            for _, part in ipairs(char:GetDescendants()) do
-                if part:IsA("BasePart") and part.CanCollide then
-                    part.CanCollide = false
-                end
-            end
-        end
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "MM2_GUI"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = game:GetService("CoreGui")
+
+local icon = Instance.new("ImageButton")
+icon.Size = UDim2.new(0,56,0,56)
+icon.Position = UDim2.new(0,20,0,200)
+icon.BackgroundColor3 = Color3.fromRGB(25,25,40)
+icon.Image = IMG
+icon.ScaleType = Enum.ScaleType.Fit
+icon.Active = true
+icon.Parent = screenGui
+Instance.new("UICorner",icon).CornerRadius = UDim.new(0,14)
+local iconStroke = Instance.new("UIStroke",icon)
+iconStroke.Color = PURPLE
+iconStroke.Thickness = 3
+iconStroke.Transparency = 0.1
+
+local menu = Instance.new("Frame")
+menu.Size = UDim2.new(0,170,0,300)
+menu.Position = UDim2.new(0,90,0,200)
+menu.BackgroundColor3 = Color3.fromRGB(20,20,35)
+menu.BackgroundTransparency = 0.4
+menu.Visible = false
+menu.Active = true
+menu.Parent = screenGui
+Instance.new("UICorner",menu).CornerRadius = UDim.new(0,12)
+local menuStroke = Instance.new("UIStroke",menu)
+menuStroke.Color = PURPLE
+menuStroke.Thickness = 3
+menuStroke.Transparency = 0.1
+
+local menuBg = Instance.new("ImageLabel",menu)
+menuBg.Size = UDim2.new(1,0,1,0)
+menuBg.BackgroundTransparency = 1
+menuBg.Image = IMG
+menuBg.ImageTransparency = 0.75
+menuBg.ScaleType = Enum.ScaleType.Crop
+menuBg.ZIndex = 0
+Instance.new("UICorner",menuBg).CornerRadius = UDim.new(0,12)
+
+local content = Instance.new("Frame",menu)
+content.Size = UDim2.new(1,0,1,0)
+content.BackgroundTransparency = 1
+content.ZIndex = 2
+local layout = Instance.new("UIListLayout",content)
+layout.Padding = UDim.new(0,5)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local title = Instance.new("TextLabel",content)
+title.Size = UDim2.new(1,0,0,30)
+title.BackgroundTransparency = 1
+title.Text = "MM2 MOBILE"
+title.TextColor3 = PURPLE
+title.Font = Enum.Font.GothamBold
+title.TextSize = 16
+title.LayoutOrder = 1
+title.Parent = content
+
+local function mkBtn(txt,ord)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1,-10,0,28)
+    b.BackgroundColor3 = GRAY
+    b.Text = txt
+    b.TextColor3 = Color3.new(1,1,1)
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 12
+    b.LayoutOrder = ord
+    b.Parent = content
+    Instance.new("UICorner",b).CornerRadius = UDim.new(0,7)
+    return b
+end
+
+local ord = 2
+for _,k in ipairs({"esp","autogun","autoweapon","fly","noclip"}) do
+    local b = mkBtn(labels[k]..": OFF", ord)
+    btns[k] = b
+    b.MouseButton1Click:Connect(function() toggle(k) end)
+    ord = ord + 1
+end
+
+local sliderFrame = Instance.new("Frame",content)
+sliderFrame.Size = UDim2.new(1,-10,0,45)
+sliderFrame.BackgroundColor3 = Color3.fromRGB(35,35,55)
+sliderFrame.LayoutOrder = ord
+sliderFrame.Parent = content
+Instance.new("UICorner",sliderFrame).CornerRadius = UDim.new(0,7)
+
+local sliderLabel = Instance.new("TextLabel",sliderFrame)
+sliderLabel.Size = UDim2.new(1,0,0,18)
+sliderLabel.Position = UDim2.new(0,0,0,2)
+sliderLabel.BackgroundTransparency = 1
+sliderLabel.Text = "SPEED: 80"
+sliderLabel.TextColor3 = Color3.new(1,1,1)
+sliderLabel.Font = Enum.Font.GothamBold
+sliderLabel.TextSize = 12
+
+local sliderBar = Instance.new("Frame",sliderFrame)
+sliderBar.Size = UDim2.new(1,-12,0,10)
+sliderBar.Position = UDim2.new(0,6,0,24)
+sliderBar.BackgroundColor3 = Color3.fromRGB(50,50,70)
+Instance.new("UICorner",sliderBar).CornerRadius = UDim.new(0,5)
+
+local sliderFill = Instance.new("Frame",sliderBar)
+sliderFill.Size = UDim2.new((80-10)/(500-10),0,1,0)
+sliderFill.BackgroundColor3 = PURPLE
+Instance.new("UICorner",sliderFill).CornerRadius = UDim.new(0,5)
+
+local draggingSlider = false
+local function updateSlider(pos)
+    local rel = sliderBar:AbsoluteToLocalPoint(pos)
+    local pct = math.clamp(rel.X / sliderBar.AbsoluteSize.X, 0, 1)
+    local spd = math.floor(10 + pct * (500 - 10))
+    C.speed = spd
+    sliderFill.Size = UDim2.new(pct, 0, 1, 0)
+    sliderLabel.Text = "SPEED: " .. spd
+end
+
+sliderBar.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
+        draggingSlider = true; updateSlider(inp.Position)
+    end
+end)
+uis.InputChanged:Connect(function(inp)
+    if draggingSlider and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement) then
+        updateSlider(inp.Position)
+    end
+end)
+uis.InputEnded:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
+        draggingSlider = false
     end
 end)
 
-LocalPlayer.CharacterAdded:Connect(function()
-    clearESP()
-    
-    Config.NoClip = false
-    if noclipBtnRef then
-        noclipBtnRef.Text = "NoClip: OFF"
-        noclipBtnRef.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
-    end
-    
-    if Config.Fly then
-        stopFly()
-        task.wait(0.5)
-        if Config.Fly then startFly() end
-    end
-    
-    if Config.FlingMode then
-        stopFling()
-    end
-    
-    if Config.DesyncMode then
-        stopDesync()
+flyBtns = Instance.new("Frame")
+flyBtns.Size = UDim2.new(0,180,0,180)
+flyBtns.Position = UDim2.new(0.04, 0, 0.55, 0)
+flyBtns.BackgroundTransparency = 1
+flyBtns.Visible = false
+flyBtns.ZIndex = 100
+flyBtns.Parent = screenGui
+
+local function mkFlyBtn(txt, pos, key, color)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0,54,0,54)
+    b.Position = pos
+    b.BackgroundColor3 = color
+    b.BackgroundTransparency = 0.45
+    b.Text = txt
+    b.TextColor3 = Color3.new(1,1,1)
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 20
+    b.ZIndex = 100
+    b.Parent = flyBtns
+    Instance.new("UICorner",b).CornerRadius = UDim.new(0,10)
+    local s = Instance.new("UIStroke",b)
+    s.Color = color; s.Thickness = 2; s.Transparency = 0.2
+    b.InputBegan:Connect(function(inp)
+        if inp.UserInputType==Enum.UserInputType.Touch or inp.UserInputType==Enum.UserInputType.MouseButton1 then
+            flyDir[key] = true; b.BackgroundTransparency = 0.15
+        end
+    end)
+    b.InputEnded:Connect(function(inp)
+        if inp.UserInputType==Enum.UserInputType.Touch or inp.UserInputType==Enum.UserInputType.MouseButton1 then
+            flyDir[key] = false; b.BackgroundTransparency = 0.45
+        end
+    end)
+end
+
+mkFlyBtn("W", UDim2.new(0,63,0,0), "w", Color3.fromRGB(255,50,50))
+mkFlyBtn("A", UDim2.new(0,0,0,63), "a", Color3.fromRGB(50,255,50))
+mkFlyBtn("S", UDim2.new(0,63,0,126), "s", Color3.fromRGB(50,100,255))
+mkFlyBtn("D", UDim2.new(0,126,0,63), "d", Color3.fromRGB(255,255,50))
+
+local isDragging, tapStartPos, dragStart, startPos = false, nil, nil, nil
+icon.InputBegan:Connect(function(inp)
+    if inp.UserInputType==Enum.UserInputType.Touch or inp.UserInputType==Enum.UserInputType.MouseButton1 then
+        tapStartPos = inp.Position; isDragging = false; dragStart = inp.Position; startPos = icon.Position
     end
 end)
+icon.InputChanged:Connect(function(inp)
+    if (inp.UserInputType==Enum.UserInputType.Touch or inp.UserInputType==Enum.UserInputType.MouseMovement) and tapStartPos then
+        if (inp.Position - tapStartPos).Magnitude > 10 then isDragging = true end
+        if isDragging then
+            local delta = inp.Position - dragStart
+            icon.Position = UDim2.new(0, startPos.X.Offset+delta.X, 0, startPos.Y.Offset+d
